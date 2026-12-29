@@ -52,6 +52,7 @@ pub struct LossRecovery {
     sent: BTreeMap<u64, SentPacket>,
     bytes_in_flight: usize,
     largest_acked: Option<u64>,
+    largest_sent: Option<u64>,
     latest_rtt: Option<Duration>,
     min_rtt: Option<Duration>,
     smoothed_rtt: Duration,
@@ -70,6 +71,7 @@ impl LossRecovery {
             sent: BTreeMap::new(),
             bytes_in_flight: 0,
             largest_acked: None,
+            largest_sent: None,
             latest_rtt: None,
             min_rtt: None,
             smoothed_rtt: INITIAL_RTT,
@@ -87,12 +89,13 @@ impl LossRecovery {
         if bytes == 0 {
             return Err(RecoveryError::InvalidPacketSize);
         }
-        if self.sent.contains_key(&packet_number) {
+        if self.sent.contains_key(&packet_number) || self.largest_sent.is_some_and(|largest| packet_number <= largest) {
             return Err(RecoveryError::DuplicatePacketNumber);
         }
         if ack_eliciting {
             self.bytes_in_flight = self.bytes_in_flight.saturating_add(bytes);
         }
+        self.largest_sent = Some(packet_number);
         self.sent.insert(packet_number, SentPacket { sent_at, bytes, ack_eliciting });
         Ok(())
     }
@@ -103,6 +106,9 @@ impl LossRecovery {
         now: Duration,
     ) -> Result<RecoveryEvent, RecoveryError> {
         ack.validate().map_err(|_error: AckError| RecoveryError::InvalidAck)?;
+        if self.largest_sent.is_none_or(|largest| ack.largest_acked > largest) {
+            return Err(RecoveryError::InvalidAck);
+        }
         let mut event = RecoveryEvent {
             acknowledged: Vec::new(),
             lost: Vec::new(),
@@ -140,7 +146,7 @@ impl LossRecovery {
             let lost_numbers: Vec<u64> = self.sent.iter()
                 .filter_map(|(number, packet)| {
                     let packet_threshold = number.saturating_add(PACKET_THRESHOLD) <= largest;
-                    let time_threshold = packet.ack_eliciting && packet.sent_at.saturating_add(loss_delay) <= now;
+                    let time_threshold = *number < largest && packet.ack_eliciting && packet.sent_at.saturating_add(loss_delay) <= now;
                     (packet_threshold || time_threshold).then_some(*number)
                 })
                 .collect();
@@ -214,7 +220,7 @@ fn duration_abs_diff(a: Duration, b: Duration) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ack::{AckRange};
+    use crate::ack::AckRange;
 
     fn ack(largest: u64, ranges: Vec<AckRange>) -> AckFrame {
         AckFrame { largest_acked: largest, ack_delay_micros: 0, ranges }
@@ -243,6 +249,14 @@ mod tests {
         assert_eq!(event.acknowledged, vec![4, 5]);
         assert_eq!(event.lost, vec![1, 2]);
         assert_eq!(recovery.bytes_in_flight(), 1000);
+    }
+
+    #[test]
+    fn rejects_ack_for_packet_number_never_sent() {
+        let mut recovery = LossRecovery::new();
+        recovery.on_packet_sent(4, Duration::ZERO, 100, true).unwrap();
+        let invalid = ack(99, vec![AckRange { start: 99, end: 99 }]);
+        assert_eq!(recovery.on_ack_received(&invalid, Duration::from_millis(5)), Err(RecoveryError::InvalidAck));
     }
 
     #[test]
