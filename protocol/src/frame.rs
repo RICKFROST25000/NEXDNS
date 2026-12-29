@@ -60,7 +60,9 @@ pub enum FrameError {
 
 impl Frame {
     pub fn encode(&self) -> Result<Vec<u8>, FrameError> {
-        if self.lane_id >= MAX_LANES { return Err(FrameError::InvalidLane(self.lane_id)); }
+        if self.lane_id >= MAX_LANES {
+            return Err(FrameError::InvalidLane(self.lane_id));
+        }
         let len = u16::try_from(self.payload.len()).map_err(|_| FrameError::PayloadTooLarge)?;
         let mut out = Vec::with_capacity(HEADER_LEN + self.payload.len());
         out.push(PROTOCOL_VERSION);
@@ -73,16 +75,31 @@ impl Frame {
     }
 
     pub fn decode(input: &[u8]) -> Result<Self, FrameError> {
-        if input.len() < HEADER_LEN { return Err(FrameError::Truncated); }
-        if input[0] != PROTOCOL_VERSION { return Err(FrameError::Version(input[0])); }
+        if input.len() < HEADER_LEN {
+            return Err(FrameError::Truncated);
+        }
+        if input[0] != PROTOCOL_VERSION {
+            return Err(FrameError::Version(input[0]));
+        }
         let lane_id = u16::from_be_bytes([input[1], input[2]]);
-        if lane_id >= MAX_LANES { return Err(FrameError::InvalidLane(lane_id)); }
+        if lane_id >= MAX_LANES {
+            return Err(FrameError::InvalidLane(lane_id));
+        }
         let kind = FrameKind::try_from(input[3])?;
         let sequence = u64::from_be_bytes(input[4..12].try_into().expect("fixed slice"));
         let len = u16::from_be_bytes([input[12], input[13]]) as usize;
-        if input.len() < HEADER_LEN + len { return Err(FrameError::Truncated); }
-        if input.len() != HEADER_LEN + len { return Err(FrameError::TrailingBytes); }
-        Ok(Self { lane_id, kind, sequence, payload: input[HEADER_LEN..].to_vec() })
+        if input.len() < HEADER_LEN + len {
+            return Err(FrameError::Truncated);
+        }
+        if input.len() != HEADER_LEN + len {
+            return Err(FrameError::TrailingBytes);
+        }
+        Ok(Self {
+            lane_id,
+            kind,
+            sequence,
+            payload: input[HEADER_LEN..].to_vec(),
+        })
     }
 }
 
@@ -91,12 +108,22 @@ mod tests {
     use super::*;
     #[test]
     fn frame_round_trip() {
-        let frame = Frame { lane_id: 71, kind: FrameKind::StreamData, sequence: 42, payload: b"hello".to_vec() };
+        let frame = Frame {
+            lane_id: 71,
+            kind: FrameKind::StreamData,
+            sequence: 42,
+            payload: b"hello".to_vec(),
+        };
         assert_eq!(Frame::decode(&frame.encode().unwrap()).unwrap(), frame);
     }
     #[test]
     fn rejects_invalid_lane_and_truncation() {
-        let frame = Frame { lane_id: 72, kind: FrameKind::Ping, sequence: 0, payload: vec![] };
+        let frame = Frame {
+            lane_id: 72,
+            kind: FrameKind::Ping,
+            sequence: 0,
+            payload: vec![],
+        };
         assert_eq!(frame.encode(), Err(FrameError::InvalidLane(72)));
         assert_eq!(Frame::decode(&[1, 0]), Err(FrameError::Truncated));
     }
