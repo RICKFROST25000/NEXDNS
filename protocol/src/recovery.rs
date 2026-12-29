@@ -106,8 +106,9 @@ impl LossRecovery {
         now: Duration,
     ) -> Result<RecoveryEvent, RecoveryError> {
         ack.validate().map_err(|_error: AckError| RecoveryError::InvalidAck)?;
-        if self.largest_sent.is_none_or(|largest| ack.largest_acked > largest) {
-            return Err(RecoveryError::InvalidAck);
+        match self.largest_sent {
+            Some(largest) if ack.largest_acked <= largest => {}
+            _ => return Err(RecoveryError::InvalidAck),
         }
         let mut event = RecoveryEvent {
             acknowledged: Vec::new(),
