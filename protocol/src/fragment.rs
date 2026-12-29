@@ -38,8 +38,11 @@ pub struct Fragment {
 
 impl Fragment {
     pub fn encode(&self) -> Result<Vec<u8>, FragmentError> {
-        if self.count == 0 || self.index >= self.count || self.total_len == 0
-            || self.payload.is_empty() || self.payload.len() > u16::MAX as usize
+        if self.count == 0
+            || self.index >= self.count
+            || self.total_len == 0
+            || self.payload.is_empty()
+            || self.payload.len() > u16::MAX as usize
         {
             return Err(FragmentError::Malformed);
         }
@@ -56,43 +59,76 @@ impl Fragment {
     }
 
     pub fn decode(input: &[u8]) -> Result<Self, FragmentError> {
-        if input.len() <= FRAGMENT_HEADER_LEN || input[..2] != MAGIC
-            || input[2] != VERSION || input[3] != 0
+        if input.len() <= FRAGMENT_HEADER_LEN
+            || input[..2] != MAGIC
+            || input[2] != VERSION
+            || input[3] != 0
         {
             return Err(FragmentError::Malformed);
         }
-        let packet_id = u32::from_be_bytes(input[4..8].try_into().map_err(|_| FragmentError::Malformed)?);
-        let index = u16::from_be_bytes(input[8..10].try_into().map_err(|_| FragmentError::Malformed)?);
-        let count = u16::from_be_bytes(input[10..12].try_into().map_err(|_| FragmentError::Malformed)?);
-        let total_len = u32::from_be_bytes(input[12..16].try_into().map_err(|_| FragmentError::Malformed)?);
+        let packet_id = u32::from_be_bytes(
+            input[4..8]
+                .try_into()
+                .map_err(|_| FragmentError::Malformed)?,
+        );
+        let index = u16::from_be_bytes(
+            input[8..10]
+                .try_into()
+                .map_err(|_| FragmentError::Malformed)?,
+        );
+        let count = u16::from_be_bytes(
+            input[10..12]
+                .try_into()
+                .map_err(|_| FragmentError::Malformed)?,
+        );
+        let total_len = u32::from_be_bytes(
+            input[12..16]
+                .try_into()
+                .map_err(|_| FragmentError::Malformed)?,
+        );
         if count == 0 || index >= count || total_len == 0 {
             return Err(FragmentError::Malformed);
         }
-        Ok(Self { packet_id, index, count, total_len, payload: input[FRAGMENT_HEADER_LEN..].to_vec() })
+        Ok(Self {
+            packet_id,
+            index,
+            count,
+            total_len,
+            payload: input[FRAGMENT_HEADER_LEN..].to_vec(),
+        })
     }
 }
 
-pub fn fragment_packet(packet_id: u32, packet: &[u8], max_fragment_wire_size: usize)
-    -> Result<Vec<Vec<u8>>, FragmentError>
-{
+pub fn fragment_packet(
+    packet_id: u32,
+    packet: &[u8],
+    max_fragment_wire_size: usize,
+) -> Result<Vec<Vec<u8>>, FragmentError> {
     if packet.is_empty() || packet.len() > DEFAULT_MAX_PACKET_SIZE {
         return Err(FragmentError::PacketTooLarge);
     }
-    let chunk_size = max_fragment_wire_size.checked_sub(FRAGMENT_HEADER_LEN)
-        .filter(|size| *size > 0).ok_or(FragmentError::PayloadTooSmall)?;
+    let chunk_size = max_fragment_wire_size
+        .checked_sub(FRAGMENT_HEADER_LEN)
+        .filter(|size| *size > 0)
+        .ok_or(FragmentError::PayloadTooSmall)?;
     let count = packet.len().div_ceil(chunk_size);
     if count > DEFAULT_MAX_FRAGMENTS || count > u16::MAX as usize {
         return Err(FragmentError::PacketTooLarge);
     }
-    packet.chunks(chunk_size).enumerate().map(|(index, chunk)| {
-        Fragment {
-            packet_id,
-            index: index as u16,
-            count: count as u16,
-            total_len: packet.len() as u32,
-            payload: chunk.to_vec(),
-        }.encode()
-    }).collect()
+    packet
+        .chunks(chunk_size)
+        .enumerate()
+        .map(|(index, chunk)| {
+            Fragment {
+                packet_id,
+                index: index as u16,
+                count: count as u16,
+                total_len: packet.len() as u32,
+                payload: chunk.to_vec(),
+            }
+            .encode()
+        })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -116,26 +152,38 @@ pub struct Reassembler {
 
 impl Default for Reassembler {
     fn default() -> Self {
-        Self::new(DEFAULT_MAX_PACKET_SIZE, DEFAULT_MAX_FRAGMENTS,
-            DEFAULT_MAX_INFLIGHT_BYTES, Duration::from_secs(15))
+        Self::new(
+            DEFAULT_MAX_PACKET_SIZE,
+            DEFAULT_MAX_FRAGMENTS,
+            DEFAULT_MAX_INFLIGHT_BYTES,
+            Duration::from_secs(15),
+        )
     }
 }
 
 impl Reassembler {
-    pub fn new(max_packet_size: usize, max_fragments: usize,
-        max_inflight_bytes: usize, timeout: Duration) -> Self
-    {
-        Self { packets: BTreeMap::new(), inflight_bytes: 0,
-            max_packet_size, max_fragments, max_inflight_bytes, timeout }
+    pub fn new(
+        max_packet_size: usize,
+        max_fragments: usize,
+        max_inflight_bytes: usize,
+        timeout: Duration,
+    ) -> Self {
+        Self {
+            packets: BTreeMap::new(),
+            inflight_bytes: 0,
+            max_packet_size,
+            max_fragments,
+            max_inflight_bytes,
+            timeout,
+        }
     }
 
-    pub fn push(&mut self, wire: &[u8], now: Instant)
-        -> Result<Option<Vec<u8>>, FragmentError>
-    {
+    pub fn push(&mut self, wire: &[u8], now: Instant) -> Result<Option<Vec<u8>>, FragmentError> {
         self.expire(now);
         let fragment = Fragment::decode(wire)?;
         let total_len = fragment.total_len as usize;
-        if total_len > self.max_packet_size || fragment.count as usize > self.max_fragments
+        if total_len > self.max_packet_size
+            || fragment.count as usize > self.max_fragments
             || fragment.payload.len() > total_len
         {
             return Err(FragmentError::PacketTooLarge);
@@ -146,16 +194,22 @@ impl Reassembler {
                 return Err(FragmentError::Capacity);
             }
             self.inflight_bytes += total_len;
-            self.packets.insert(fragment.packet_id, PartialPacket {
-                count: fragment.count,
-                total_len,
-                chunks: vec![None; fragment.count as usize],
-                received_bytes: 0,
-                expires_at: now + self.timeout,
-            });
+            self.packets.insert(
+                fragment.packet_id,
+                PartialPacket {
+                    count: fragment.count,
+                    total_len,
+                    chunks: vec![None; fragment.count as usize],
+                    received_bytes: 0,
+                    expires_at: now + self.timeout,
+                },
+            );
         }
 
-        let partial = self.packets.get_mut(&fragment.packet_id).expect("inserted above");
+        let partial = self
+            .packets
+            .get_mut(&fragment.packet_id)
+            .expect("inserted above");
         if partial.count != fragment.count || partial.total_len != total_len {
             return Err(FragmentError::Malformed);
         }
@@ -166,7 +220,9 @@ impl Reassembler {
             }
             return Ok(None);
         }
-        partial.received_bytes = partial.received_bytes.saturating_add(fragment.payload.len());
+        partial.received_bytes = partial
+            .received_bytes
+            .saturating_add(fragment.payload.len());
         if partial.received_bytes > partial.total_len {
             return Err(FragmentError::Malformed);
         }
@@ -176,7 +232,10 @@ impl Reassembler {
             if partial.received_bytes != partial.total_len {
                 return Err(FragmentError::Malformed);
             }
-            let complete = self.packets.remove(&fragment.packet_id).expect("complete packet exists");
+            let complete = self
+                .packets
+                .remove(&fragment.packet_id)
+                .expect("complete packet exists");
             self.inflight_bytes = self.inflight_bytes.saturating_sub(complete.total_len);
             let mut output = Vec::with_capacity(complete.total_len);
             for chunk in complete.chunks {
@@ -188,7 +247,9 @@ impl Reassembler {
     }
 
     pub fn expire(&mut self, now: Instant) {
-        let expired: Vec<u32> = self.packets.iter()
+        let expired: Vec<u32> = self
+            .packets
+            .iter()
             .filter_map(|(id, packet)| (packet.expires_at <= now).then_some(*id))
             .collect();
         for id in expired {
@@ -198,8 +259,12 @@ impl Reassembler {
         }
     }
 
-    pub fn inflight_bytes(&self) -> usize { self.inflight_bytes }
-    pub fn pending_packets(&self) -> usize { self.packets.len() }
+    pub fn inflight_bytes(&self) -> usize {
+        self.inflight_bytes
+    }
+    pub fn pending_packets(&self) -> usize {
+        self.packets.len()
+    }
 }
 
 #[cfg(test)]
@@ -214,7 +279,9 @@ mod tests {
         let mut reassembler = Reassembler::default();
         let mut result = None;
         for wire in wires.iter().rev() {
-            if let Some(packet) = reassembler.push(wire, now).unwrap() { result = Some(packet); }
+            if let Some(packet) = reassembler.push(wire, now).unwrap() {
+                result = Some(packet);
+            }
         }
         assert_eq!(result.unwrap(), original);
         assert_eq!(reassembler.inflight_bytes(), 0);
@@ -235,7 +302,10 @@ mod tests {
         let wires = fragment_packet(9, b"abcdefgh", 20).unwrap();
         let now = Instant::now();
         let mut reassembler = Reassembler::new(1024, 16, 4, Duration::from_secs(1));
-        assert_eq!(reassembler.push(&wires[0], now), Err(FragmentError::Capacity));
+        assert_eq!(
+            reassembler.push(&wires[0], now),
+            Err(FragmentError::Capacity)
+        );
         let mut reassembler = Reassembler::new(1024, 16, 1024, Duration::from_secs(1));
         reassembler.push(&wires[0], now).unwrap();
         reassembler.expire(now + Duration::from_secs(2));

@@ -154,9 +154,14 @@ impl DirectionController {
     }
 }
 
-fn weighted_duration(a: Duration, a_weight: u32, b: Duration, b_weight: u32, total: u32) -> Duration {
-    let nanos = (a.as_nanos() * u128::from(a_weight)
-        + b.as_nanos() * u128::from(b_weight))
+fn weighted_duration(
+    a: Duration,
+    a_weight: u32,
+    b: Duration,
+    b_weight: u32,
+    total: u32,
+) -> Duration {
+    let nanos = (a.as_nanos() * u128::from(a_weight) + b.as_nanos() * u128::from(b_weight))
         / u128::from(total);
     Duration::from_nanos(nanos.min(u128::from(u64::MAX)) as u64)
 }
@@ -166,7 +171,11 @@ fn div_duration(value: Duration, divisor: u32) -> Duration {
 }
 
 fn abs_duration_diff(a: Duration, b: Duration) -> Duration {
-    if a >= b { a - b } else { b - a }
+    if a >= b {
+        a - b
+    } else {
+        b - a
+    }
 }
 
 #[cfg(test)]
