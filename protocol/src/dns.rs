@@ -1,7 +1,7 @@
 //! Minimal DNS wire helpers. Parser rejects truncated and malformed questions.
 
-use thiserror::Error;
 use crate::qname::{decode_qname, encode_qname, QnameError};
+use thiserror::Error;
 
 pub const TYPE_TXT: u16 = 16;
 pub const CLASS_IN: u16 = 1;
@@ -9,9 +9,12 @@ pub const TYPE_OPT: u16 = 41;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DnsError {
-    #[error("DNS packet is truncated or malformed")] Malformed,
-    #[error("unsupported DNS question")] UnsupportedQuestion,
-    #[error(transparent)] Qname(#[from] QnameError),
+    #[error("DNS packet is truncated or malformed")]
+    Malformed,
+    #[error("unsupported DNS question")]
+    UnsupportedQuestion,
+    #[error(transparent)]
+    Qname(#[from] QnameError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,32 +51,53 @@ pub fn encode_txt_query(id: u16, payload: &[u8], domain: &str) -> Result<Vec<u8>
 }
 
 pub fn parse_question(packet: &[u8]) -> Result<DnsQuestion, DnsError> {
-    if packet.len() < 12 { return Err(DnsError::Malformed); }
+    if packet.len() < 12 {
+        return Err(DnsError::Malformed);
+    }
     let id = u16::from_be_bytes([packet[0], packet[1]]);
     let flags = u16::from_be_bytes([packet[2], packet[3]]);
     let qd = u16::from_be_bytes([packet[4], packet[5]]);
-    if flags & 0x8000 != 0 || qd != 1 { return Err(DnsError::UnsupportedQuestion); }
+    if flags & 0x8000 != 0 || qd != 1 {
+        return Err(DnsError::UnsupportedQuestion);
+    }
     let mut offset = 12usize;
     let mut labels = Vec::new();
     loop {
         let len = *packet.get(offset).ok_or(DnsError::Malformed)? as usize;
         offset += 1;
-        if len == 0 { break; }
-        if len > 63 || offset + len > packet.len() { return Err(DnsError::Malformed); }
-        let label = std::str::from_utf8(&packet[offset..offset+len]).map_err(|_| DnsError::Malformed)?;
+        if len == 0 {
+            break;
+        }
+        if len > 63 || offset + len > packet.len() {
+            return Err(DnsError::Malformed);
+        }
+        let label =
+            std::str::from_utf8(&packet[offset..offset + len]).map_err(|_| DnsError::Malformed)?;
         labels.push(label.to_owned());
         offset += len;
-        if labels.iter().map(|part| part.len()+1).sum::<usize>() > 254 { return Err(DnsError::Malformed); }
+        if labels.iter().map(|part| part.len() + 1).sum::<usize>() > 254 {
+            return Err(DnsError::Malformed);
+        }
     }
-    if offset + 4 > packet.len() { return Err(DnsError::Malformed); }
-    let qtype = u16::from_be_bytes([packet[offset], packet[offset+1]]);
-    let qclass = u16::from_be_bytes([packet[offset+2], packet[offset+3]]);
-    Ok(DnsQuestion { id, flags, qname: format!("{}.", labels.join(".")), qtype, qclass })
+    if offset + 4 > packet.len() {
+        return Err(DnsError::Malformed);
+    }
+    let qtype = u16::from_be_bytes([packet[offset], packet[offset + 1]]);
+    let qclass = u16::from_be_bytes([packet[offset + 2], packet[offset + 3]]);
+    Ok(DnsQuestion {
+        id,
+        flags,
+        qname: format!("{}.", labels.join(".")),
+        qtype,
+        qclass,
+    })
 }
 
 pub fn decode_txt_query(packet: &[u8], domain: &str) -> Result<(DnsQuestion, Vec<u8>), DnsError> {
     let question = parse_question(packet)?;
-    if question.qtype != TYPE_TXT || question.qclass != CLASS_IN { return Err(DnsError::UnsupportedQuestion); }
+    if question.qtype != TYPE_TXT || question.qclass != CLASS_IN {
+        return Err(DnsError::UnsupportedQuestion);
+    }
     let payload = decode_qname(&question.qname, domain)?;
     Ok((question, payload))
 }
