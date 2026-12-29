@@ -6,10 +6,14 @@ const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum QnameError {
-    #[error("domain is empty or invalid")] InvalidDomain,
-    #[error("DNS name exceeds 255 octets")] NameTooLong,
-    #[error("invalid Base32 character or length")] InvalidBase32,
-    #[error("QNAME does not end in the configured domain")] DomainMismatch,
+    #[error("domain is empty or invalid")]
+    InvalidDomain,
+    #[error("DNS name exceeds 255 octets")]
+    NameTooLong,
+    #[error("invalid Base32 character or length")]
+    InvalidBase32,
+    #[error("QNAME does not end in the configured domain")]
+    DomainMismatch,
 }
 
 pub fn base32_encode(data: &[u8]) -> String {
@@ -23,7 +27,9 @@ pub fn base32_encode(data: &[u8]) -> String {
             out.push(ALPHABET[((buffer >> bits) & 31) as usize] as char);
         }
     }
-    if bits > 0 { out.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char); }
+    if bits > 0 {
+        out.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
+    }
     out
 }
 
@@ -44,16 +50,25 @@ pub fn base32_decode(input: &str) -> Result<Vec<u8>, QnameError> {
             out.push((buffer >> bits) as u8);
         }
     }
-    if !matches!(input.len() % 8, 0 | 2 | 4 | 5 | 7) { return Err(QnameError::InvalidBase32); }
-    if bits > 0 && (buffer & ((1u32 << bits) - 1)) != 0 { return Err(QnameError::InvalidBase32); }
+    if !matches!(input.len() % 8, 0 | 2 | 4 | 5 | 7) {
+        return Err(QnameError::InvalidBase32);
+    }
+    if bits > 0 && (buffer & ((1u32 << bits) - 1)) != 0 {
+        return Err(QnameError::InvalidBase32);
+    }
     Ok(out)
 }
 
 fn labels(domain: &str) -> Result<Vec<&str>, QnameError> {
     let value = domain.trim_end_matches('.');
-    if value.is_empty() { return Err(QnameError::InvalidDomain); }
+    if value.is_empty() {
+        return Err(QnameError::InvalidDomain);
+    }
     let parts: Vec<_> = value.split('.').collect();
-    if parts.iter().any(|part| part.is_empty() || part.len() > 63 || !part.is_ascii()) {
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || part.len() > 63 || !part.is_ascii())
+    {
         return Err(QnameError::InvalidDomain);
     }
     Ok(parts)
@@ -62,21 +77,35 @@ fn labels(domain: &str) -> Result<Vec<&str>, QnameError> {
 pub fn encode_qname(payload: &[u8], domain: &str) -> Result<String, QnameError> {
     let suffix = labels(domain)?;
     let encoded = base32_encode(payload);
-    let mut parts: Vec<String> = encoded.as_bytes().chunks(50)
-        .map(|chunk| std::str::from_utf8(chunk).expect("Base32 is ASCII").to_owned())
+    let mut parts: Vec<String> = encoded
+        .as_bytes()
+        .chunks(50)
+        .map(|chunk| {
+            std::str::from_utf8(chunk)
+                .expect("Base32 is ASCII")
+                .to_owned()
+        })
         .collect();
     parts.extend(suffix.into_iter().map(str::to_owned));
     let wire_len: usize = parts.iter().map(|part| part.len() + 1).sum::<usize>() + 1;
-    if wire_len > 255 { return Err(QnameError::NameTooLong); }
+    if wire_len > 255 {
+        return Err(QnameError::NameTooLong);
+    }
     Ok(format!("{}.", parts.join(".")))
 }
 
 pub fn decode_qname(qname: &str, domain: &str) -> Result<Vec<u8>, QnameError> {
     let mut parts = labels(qname)?;
     let suffix = labels(domain)?;
-    if parts.len() < suffix.len() { return Err(QnameError::DomainMismatch); }
+    if parts.len() < suffix.len() {
+        return Err(QnameError::DomainMismatch);
+    }
     let start = parts.len() - suffix.len();
-    if !parts[start..].iter().zip(suffix.iter()).all(|(a,b)| a.eq_ignore_ascii_case(b)) {
+    if !parts[start..]
+        .iter()
+        .zip(suffix.iter())
+        .all(|(a, b)| a.eq_ignore_ascii_case(b))
+    {
         return Err(QnameError::DomainMismatch);
     }
     let payload = parts.drain(..start).collect::<Vec<_>>().join("");
@@ -91,7 +120,10 @@ mod tests {
         let data = b"NEXDNS payload";
         let name = encode_qname(data, "tunnel.example").unwrap();
         assert_eq!(decode_qname(&name, "TUNNEL.example").unwrap(), data);
-        assert_eq!(decode_qname(&name, "other.example"), Err(QnameError::DomainMismatch));
+        assert_eq!(
+            decode_qname(&name, "other.example"),
+            Err(QnameError::DomainMismatch)
+        );
     }
     #[test]
     fn base32_vectors() {
