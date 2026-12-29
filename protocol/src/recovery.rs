@@ -4,7 +4,7 @@
 //! The caller provides monotonic timestamps and ensures each ACK is processed
 //! only once. Retransmission scheduling and DNS polling remain runtime duties.
 
-use crate::ack::AckFrame;
+use crate::ack::{AckError, AckFrame};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use thiserror::Error;
@@ -20,6 +20,8 @@ pub enum RecoveryError {
     DuplicatePacketNumber,
     #[error("packet size must be greater than zero")]
     InvalidPacketSize,
+    #[error("ACK frame is invalid")]
+    InvalidAck,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +101,8 @@ impl LossRecovery {
         &mut self,
         ack: &AckFrame,
         now: Duration,
-    ) -> RecoveryEvent {
+    ) -> Result<RecoveryEvent, RecoveryError> {
+        ack.validate().map_err(|_error: AckError| RecoveryError::InvalidAck)?;
         let mut event = RecoveryEvent {
             acknowledged: Vec::new(),
             lost: Vec::new(),
@@ -151,7 +154,7 @@ impl LossRecovery {
                 }
             }
         }
-        event
+        Ok(event)
     }
 
     fn update_rtt(&mut self, latest: Duration, ack_delay: Duration) {
@@ -221,7 +224,7 @@ mod tests {
     fn acknowledgements_release_bytes_and_update_rtt() {
         let mut recovery = LossRecovery::new();
         recovery.on_packet_sent(1, Duration::from_millis(10), 1200, true).unwrap();
-        let event = recovery.on_ack_received(&ack(1, vec![AckRange { start: 1, end: 1 }]), Duration::from_millis(90));
+        let event = recovery.on_ack_received(&ack(1, vec![AckRange { start: 1, end: 1 }]), Duration::from_millis(90)).unwrap();
         assert_eq!(event.acknowledged, vec![1]);
         assert_eq!(recovery.bytes_in_flight(), 0);
         assert_eq!(recovery.rtt().latest, Some(Duration::from_millis(80)));
@@ -236,7 +239,7 @@ mod tests {
         let event = recovery.on_ack_received(
             &ack(5, vec![AckRange { start: 4, end: 5 }]),
             Duration::from_millis(10),
-        );
+        ).unwrap();
         assert_eq!(event.acknowledged, vec![4, 5]);
         assert_eq!(event.lost, vec![1, 2]);
         assert_eq!(recovery.bytes_in_flight(), 1000);
