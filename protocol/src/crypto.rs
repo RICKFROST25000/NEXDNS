@@ -1,0 +1,1 @@
+Add ChaCha20-Poly1305 primitive wrapper
