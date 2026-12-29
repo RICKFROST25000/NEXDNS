@@ -171,7 +171,9 @@ pub fn decode_txt_response(packet: &[u8], expected_id: u16, expected_qname: &str
         || qd != 1 || an != 1 || ns != 0 || ar != 0
     { return Err(DnsError::UnsupportedQuestion); }
 
-    let question = parse_question(packet)?;
+    let mut question_packet = packet.to_vec();
+    question_packet[2] &= 0x7F; // parse_question validates query-shaped headers.
+    let question = parse_question(&question_packet)?;
     if !question.qname.eq_ignore_ascii_case(expected_qname)
         || question.qtype != TYPE_TXT || question.qclass != CLASS_IN
     { return Err(DnsError::UnsupportedQuestion); }
