@@ -13,18 +13,27 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git SHA-256 object format
+        run: |
+          git config --global init.defaultObjectFormat sha256
+          git config --global --get init.defaultObjectFormat
+
       - name: Checkout main branch
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
       - name: Format
         run: cargo fmt --all -- --check
+
       - name: Test
         run: cargo test --workspace
+
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
