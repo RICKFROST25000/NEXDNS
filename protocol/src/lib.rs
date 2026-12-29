@@ -7,6 +7,7 @@ pub mod adaptive_transport;
 pub mod crypto;
 pub mod dns;
 pub mod frame;
+pub mod fragment;
 pub mod qname;
 
 pub use frame::{Frame, FrameError, FrameKind, MAX_LANES, PROTOCOL_VERSION};
