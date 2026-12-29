@@ -8,4 +8,4 @@ pub mod dns;
 pub mod frame;
 pub mod qname;
 
-pub use frame::{Frame, FrameKind, FrameError, MAX_LANES, PROTOCOL_VERSION};
+pub use frame::{Frame, FrameError, FrameKind, MAX_LANES, PROTOCOL_VERSION};
