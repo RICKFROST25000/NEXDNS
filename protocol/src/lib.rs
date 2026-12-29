@@ -3,6 +3,7 @@
 //! This crate deliberately contains no socket runtime or Android-specific code.
 //! Client and server implementations will depend on the same codec and frame rules.
 
+pub mod adaptive_transport;
 pub mod crypto;
 pub mod dns;
 pub mod frame;
