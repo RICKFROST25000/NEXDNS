@@ -188,7 +188,9 @@ mod tests {
         let mut controller = DirectionController::new(1200);
         assert_eq!(controller.can_send(1201), SendDecision::PacketTooLarge);
         let window = controller.snapshot().congestion_window;
-        controller.on_packet_sent(window).unwrap();
+        for _ in 0..(window / 1200) {
+            controller.on_packet_sent(1200).unwrap();
+        }
         assert_eq!(controller.can_send(1), SendDecision::WindowFull);
     }
 
@@ -209,7 +211,8 @@ mod tests {
     fn congestion_reduces_window_but_respects_floor() {
         let mut controller = DirectionController::new(1200);
         let before = controller.snapshot().congestion_window;
-        controller.on_congestion_event(0);
+        controller.on_packet_sent(1200).unwrap();
+        controller.on_congestion_event(1200);
         let after = controller.snapshot().congestion_window;
         assert!(after < before);
         assert!(after >= 2400);
